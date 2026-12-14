@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "freelance-os"
+version = "0.1.0"
+description = "Local automation for a freelance MuleSoft practice: leads, proposals, delivery, invoices, content."
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+ai = ["anthropic"]
+
+[project.scripts]
+fos = "fos.cli:main"
+
+[tool.setuptools]
+packages = ["fos"]
