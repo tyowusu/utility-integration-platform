@@ -41,11 +41,21 @@ profile, your time notes.
 fos daily                     # fetch leads + write briefs/YYYY-MM-DD.md
 ```
 
-Schedule it every weekday at 07:45:
+Schedule it so it runs by itself every morning (activate the virtual environment first,
+so the script can find `fos`):
 
 ```bash
-./scripts/install-schedule.sh 07:45     # cron on Linux/macOS; prints the Windows command
+./scripts/install-schedule.sh 08:30              # every day at 08:30
+./scripts/install-schedule.sh 08:30 --weekdays   # Monday to Friday only
+./scripts/install-schedule.sh --remove           # stop it
 ```
+
+On macOS this installs a launchd agent (`~/Library/LaunchAgents/com.freelanceos.daily.plist`):
+if the Mac is asleep at that time, the run happens as soon as it wakes, and a
+notification says the brief is ready. The log is `briefs/schedule.log`. On Linux it adds
+a crontab line; on Windows it prints the Task Scheduler command. AI drafting in scheduled
+runs uses your `ant auth login` sign-in (an `ANTHROPIC_API_KEY` exported in your shell is
+not visible to launchd).
 
 ### Leads → proposals
 
