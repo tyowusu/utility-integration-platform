@@ -51,7 +51,8 @@ so the script can find `fos`):
 ```
 
 On macOS this installs a launchd agent (`~/Library/LaunchAgents/com.freelanceos.daily.plist`):
-if the Mac is asleep at that time, the run happens as soon as it wakes, and a
+if the Mac is asleep or switched off at that time, the run happens when it next wakes
+or you log in (the agent checks hourly and at login, and runs at most once a day), and a
 notification says the brief is ready. The log is `briefs/schedule.log`. On Linux it adds
 a crontab line; on Windows it prints the Task Scheduler command. AI drafting in scheduled
 runs uses your `ant auth login` sign-in (an `ANTHROPIC_API_KEY` exported in your shell is
@@ -72,6 +73,18 @@ fos leads mark 3 won            # or lost / archived
 
 Feeds: add RSS/Atom URLs to `[leads] feeds` (job-board saved searches, freelance
 platforms that offer feeds). Leads under `min_score` are archived automatically.
+
+Company job boards on Greenhouse and Ashby are read through their public APIs: list
+each company by the name in its board's address.
+
+```toml
+[leads]
+greenhouse = ["acme"]   # boards.greenhouse.io/acme or job-boards.greenhouse.io/acme
+ashby = ["acme"]        # jobs.ashbyhq.com/acme
+```
+
+LinkedIn offers no feed or API for job search. Save a post you like as a `.md`/`.txt`
+file, or a LinkedIn job-alert email as `.eml`, into `inbox/`.
 
 ### Clients, projects, time, invoices
 

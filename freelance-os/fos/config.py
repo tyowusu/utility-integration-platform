@@ -36,8 +36,13 @@ prefix = "INV"
 [leads]
 # RSS/Atom feeds of job posts (freelance boards, job sites, saved searches).
 feeds = []
-# Drop .txt/.md/.eml job posts you copy from LinkedIn, email or job boards into
-# <workspace>/inbox/ and `fos leads fetch` will import and score them.
+# Company job boards, by the name in the board's address: boards.greenhouse.io/<name>
+# or job-boards.greenhouse.io/<name>, and jobs.ashbyhq.com/<name>. Every opening is
+# scored, so only MuleSoft-relevant ones reach the brief.
+greenhouse = []           # e.g. ["salesforce", "datadog"]
+ashby = []                # e.g. ["ramp", "linear"]
+# LinkedIn has no feed: save a job post (or a LinkedIn job-alert email as .eml) and
+# drop .txt/.md/.eml files into <workspace>/inbox/; `fos leads fetch` imports them.
 min_score = 40            # leads below this are archived automatically
 followup_days = 4         # remind to follow up this many days after a proposal
 

@@ -20,6 +20,18 @@ RSS = b"""<?xml version="1.0"?><rss><channel>
 </channel></rss>"""
 
 
+GREENHOUSE = b"""{"jobs": [{"title": "MuleSoft Integration Engineer (Mule 4)",
+  "absolute_url": "https://boards.greenhouse.io/acme/jobs/1", "location": {"name": "Remote, EU"},
+  "content": "&lt;p&gt;Anypoint, DataWeave and API-led design.&lt;/p&gt;"},
+ {"title": "Office manager", "absolute_url": "https://boards.greenhouse.io/acme/jobs/2",
+  "location": {"name": "Berlin"}, "content": "&lt;p&gt;Front desk.&lt;/p&gt;"}]}"""
+
+ASHBY = b"""{"jobs": [{"title": "Integration Developer - MuleSoft", "isListed": true,
+  "jobUrl": "https://jobs.ashbyhq.com/acme/abc", "location": "Amsterdam", "isRemote": true,
+  "employmentType": "Contract", "descriptionPlain": "Mule 4, CloudHub, RAML."},
+ {"title": "Hidden role", "isListed": false, "jobUrl": "https://jobs.ashbyhq.com/acme/x"}]}"""
+
+
 class FosTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -48,6 +60,28 @@ class FosTest(unittest.TestCase):
         self.assertGreaterEqual(good, 80)
         self.assertIn("dataweave", matched)
         self.assertEqual(bad, 0)
+
+    def test_job_board_sources(self):
+        gh = leads.parse_greenhouse(GREENHOUSE, "gh")
+        self.assertEqual([lead.url for lead in gh], ["https://boards.greenhouse.io/acme/jobs/1",
+                                                     "https://boards.greenhouse.io/acme/jobs/2"])
+        self.assertIn("Anypoint, DataWeave", gh[0].description)
+        self.assertNotIn("<p>", gh[0].description)
+        self.assertIn("Remote, EU", gh[0].description)
+        ab = leads.parse_ashby(ASHBY, "ashby")
+        self.assertEqual(len(ab), 1)  # unlisted jobs are skipped
+        self.assertIn("Contract", ab[0].description)
+        self.assertIn("(remote)", ab[0].description)
+        from fos.config import Workspace
+        cfg = Workspace(self.root).config()
+        self.assertGreaterEqual(leads.score(cfg, gh[0])[0], cfg["leads"]["min_score"])
+        self.assertLess(leads.score(cfg, gh[1])[0], cfg["leads"]["min_score"])
+        cfg["leads"].update(greenhouse=["acme"], ashby=["acme"],
+                            feeds=["https://boards-api.greenhouse.io/v1/boards/other/jobs"])
+        self.assertEqual(leads.sources(cfg), [
+            ("https://boards-api.greenhouse.io/v1/boards/other/jobs", "greenhouse"),
+            ("https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true", "greenhouse"),
+            ("https://api.ashbyhq.com/posting-api/job-board/acme?includeCompensation=true", "ashby")])
 
     def test_inbox_to_proposal_to_followup(self):
         (self.root / "inbox" / "post.md").write_text(
