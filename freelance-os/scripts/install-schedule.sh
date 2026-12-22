@@ -5,8 +5,9 @@
 #   ./scripts/install-schedule.sh 08:30 --weekdays   Monday to Friday only
 #   ./scripts/install-schedule.sh --remove           stop it
 #
-# macOS: installs a launchd agent. If the Mac is asleep at that time, the job runs as
-#        soon as it wakes, and a notification says the brief is ready.
+# macOS: installs a launchd agent. If the Mac is asleep or switched off at that time,
+#        the run happens when it next wakes or you log in (it checks hourly and at
+#        login, and runs at most once a day), and a notification says the brief is ready.
 # Linux: adds a crontab line.  Windows: prints the Task Scheduler command.
 # FOS_DRY_RUN=1 prints what would be installed without changing anything.
 set -euo pipefail
@@ -64,8 +65,14 @@ $INTERVALS  </array>"
   <dict><key>Hour</key><integer>$HOUR</integer><key>Minute</key><integer>$MIN</integer></dict>"
   fi
   # Absolute paths are written inside single quotes for sh; escape any for XML.
-  xml() { local s="$1"; s="${s//&/&amp;}"; s="${s//</&lt;}"; echo "${s//>/&gt;}"; }
-  CMD="'$FOS_BIN' daily && /usr/bin/osascript -e 'display notification \"Leads, follow-ups, projects and money are in today’s brief.\" with title \"FreelanceOS\" subtitle \"Your daily brief is ready\"'"
+  # sed, not ${s//…}: bash 5.2 treats & in a replacement as the match.
+  xml() { printf '%s\n' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+  # launchd skips a calendar run while the Mac is off, so the agent also starts at
+  # login and every hour; this guard runs `fos daily` once a day, after the set time.
+  STAMP="$HOME_DIR/briefs/.last-daily"
+  DAYCHECK=$([[ "$WEEKDAYS" == 1 ]] && echo ' && [ "$(date +%u)" -le 5 ]' || echo '')
+  GUARD="[ \"\$(cat '$STAMP' 2>/dev/null)\" != \"\$(date +%F)\" ] && [ \"\$(date +%H%M)\" -ge $(printf '%02d%02d' "$HOUR" "$MIN") ]$DAYCHECK || exit 0;"
+  CMD="$GUARD '$FOS_BIN' daily && date +%F > '$STAMP' && /usr/bin/osascript -e 'display notification \"Leads, follow-ups, projects and money are in today’s brief.\" with title \"FreelanceOS\" subtitle \"Your daily brief is ready\"'"
   CONTENT="<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
 <plist version=\"1.0\">
@@ -79,6 +86,8 @@ $INTERVALS  </array>"
   <key>EnvironmentVariables</key>
   <dict><key>FOS_HOME</key><string>$(xml "$HOME_DIR")</string></dict>
 $CAL
+  <key>RunAtLoad</key><true/>
+  <key>StartInterval</key><integer>3600</integer>
   <key>StandardOutPath</key><string>$(xml "$LOG")</string>
   <key>StandardErrorPath</key><string>$(xml "$LOG")</string>
 </dict>
@@ -89,7 +98,7 @@ $CAL
   printf '%s\n' "$CONTENT" > "$PLIST"
   plutil -lint "$PLIST" >/dev/null
   launchctl bootstrap "gui/$(id -u)" "$PLIST"
-  printf 'Scheduled: fos daily %s at %02d:%02d (runs on wake if the Mac was asleep).\n' "$WHEN" "$HOUR" "$MIN"
+  printf 'Scheduled: fos daily %s at %02d:%02d (catches up on wake or login if missed).\n' "$WHEN" "$HOUR" "$MIN"
   echo "Briefs: $HOME_DIR/briefs/   Log: $LOG"
   echo "Run it now to test:  launchctl kickstart gui/$(id -u)/$LABEL"
   echo "Stop it:             $0 --remove"

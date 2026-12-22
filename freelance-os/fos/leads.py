@@ -6,6 +6,7 @@ import email
 import email.policy
 import hashlib
 import html
+import json
 import re
 import shutil
 import sqlite3
@@ -63,6 +64,62 @@ def parse_feed(xml_bytes: bytes, source: str) -> list[RawLead]:
     return [lead for lead in leads if lead.title]
 
 
+GREENHOUSE_API = "https://boards-api.greenhouse.io/v1/boards/{}/jobs?content=true"
+ASHBY_API = "https://api.ashbyhq.com/posting-api/job-board/{}?includeCompensation=true"
+
+
+def _location(job: dict) -> str:
+    loc = job.get("location")
+    name = loc.get("name", "") if isinstance(loc, dict) else (loc or "")
+    if job.get("isRemote") and "remote" not in name.lower():
+        name = f"{name} (remote)".strip()
+    return name
+
+
+def parse_greenhouse(data: bytes, source: str) -> list[RawLead]:
+    """A Greenhouse job board: boards-api.greenhouse.io/v1/boards/<company>/jobs?content=true."""
+    leads = []
+    for job in json.loads(data).get("jobs", []):
+        # Greenhouse sends the description as HTML with its tags entity-escaped.
+        body = _strip_html(html.unescape(job.get("content") or ""))
+        loc = _location(job)
+        leads.append(RawLead(source=source, title=(job.get("title") or "").strip(),
+                             url=job.get("absolute_url") or "",
+                             description=f"Location: {loc}\n\n{body}" if loc else body))
+    return [lead for lead in leads if lead.title]
+
+
+def parse_ashby(data: bytes, source: str) -> list[RawLead]:
+    """An Ashby job board: api.ashbyhq.com/posting-api/job-board/<company>."""
+    leads = []
+    for job in json.loads(data).get("jobs", []):
+        if job.get("isListed") is False:
+            continue
+        body = (job.get("descriptionPlain") or _strip_html(job.get("descriptionHtml") or "")).strip()
+        extra = [x for x in (_location(job), job.get("employmentType") or "",
+                             (job.get("compensation") or {}).get("compensationTierSummary") or "") if x]
+        leads.append(RawLead(source=source, title=(job.get("title") or "").strip(),
+                             url=job.get("jobUrl") or job.get("applyUrl") or "",
+                             description="\n".join(extra + ["", body]).strip()))
+    return [lead for lead in leads if lead.title]
+
+
+def sources(cfg: dict) -> list[tuple[str, str]]:
+    """Every URL to fetch, with its format: feeds plus Greenhouse and Ashby boards by company."""
+    lc = cfg.get("leads", {})
+    out = []
+    for url in lc.get("feeds", []):
+        kind = ("greenhouse" if "boards-api.greenhouse.io" in url
+                else "ashby" if "api.ashbyhq.com/posting-api" in url else "feed")
+        out.append((url, kind))
+    out += [(GREENHOUSE_API.format(b.strip()), "greenhouse") for b in lc.get("greenhouse", [])]
+    out += [(ASHBY_API.format(b.strip()), "ashby") for b in lc.get("ashby", [])]
+    return out
+
+
+PARSERS = {"feed": parse_feed, "greenhouse": parse_greenhouse, "ashby": parse_ashby}
+
+
 def parse_inbox_file(path: Path) -> RawLead:
     if path.suffix.lower() == ".eml":
         msg = email.message_from_bytes(path.read_bytes(), policy=email.policy.default)
@@ -106,11 +163,11 @@ def score(cfg: dict, lead: RawLead) -> tuple[int, list[str]]:
 def fetch(ws: Workspace, conn: sqlite3.Connection, cfg: dict) -> dict:
     raw: list[RawLead] = []
     errors = []
-    for url in cfg.get("leads", {}).get("feeds", []):
+    for url, kind in sources(cfg):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "FreelanceOS/0.1"})
             with urllib.request.urlopen(req, timeout=20) as resp:
-                raw.extend(parse_feed(resp.read(), source=url))
+                raw.extend(PARSERS[kind](resp.read(), source=url))
         except Exception as e:  # one broken feed must not stop the run
             errors.append(f"{url}: {e}")
     inbox = ws.path("inbox")
